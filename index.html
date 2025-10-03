@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ЭнергоСтратег 2030 - Игра про энергосбережение</title>
+    
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Custom Styles -->
+    <style>
+        /* Базовые стили */
+        #map { 
+            height: 100vh; 
+            width: 100%;
+            background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 50%, #7dd3c0 100%);
+        }
+        
+        .game-panel {
+            backdrop-filter: blur(10px);
+            background: rgba(255, 255, 255, 0.95);
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        
+        .resource-bar {
+            transition: all 0.3s ease;
+        }
+        
+        .building-icon {
+            cursor: pointer;
+            transition: transform 0.2s;
+        }
+        
+        .building-icon:hover {
+            transform: scale(1.1);
+        }
+        
+        .speed-btn {
+            transition: all 0.2s;
+        }
+        
+        .speed-btn.active {
+            background: #10b981;
+            color: white;
+        }
+        
+        .modal-backdrop {
+            background: rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(5px);
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .pulse {
+            animation: pulse 2s infinite;
+        }
+        
+        .building-marker {
+            z-index: 999 !important;
+        }
+        
+        /* Стиль карты под настольную игру */
+        .leaflet-container {
+            background: linear-gradient(45deg, #f0f9ff 25%, #e0f2fe 25%, #e0f2fe 50%, #f0f9ff 50%, #f0f9ff 75%, #e0f2fe 75%, #e0f2fe);
+            background-size: 20px 20px;
+        }
+        
+        /* Мобильная адаптация */
+        @media (max-width: 768px) {
+            .game-panel {
+                transition: transform 0.3s ease;
+            }
+            
+            .fixed.left-0 {
+                width: 80%;
+                max-width: 280px;
+            }
+            
+            .fixed.right-0 {
+                width: 60%;
+                max-width: 200px;
+            }
+            
+            .fixed.top-0 {
+                padding: 0.5rem;
+            }
+            
+            .fixed.top-0 h1 {
+                font-size: 1rem;
+            }
+            
+            #buildModal .max-w-2xl {
+                max-width: 95%;
+            }
+        }
+        
+        /* Анимация для зданий */
+        @keyframes buildingAppear {
+            0% { transform: scale(0); opacity: 0; }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        
+        .building-marker > div {
+            animation: buildingAppear 0.5s ease-out;
+        }
+    </style>
+</head>
+<body class="font-sans overflow-hidden">
+    <!-- Карта мира -->
+    <div id="map"></div>
+    
+    <!-- Верхняя панель -->
+    <div class="fixed top-0 left-0 right-0 z-[1000] game-panel p-2 md:p-4 flex justify-between items-center">
+        <div class="flex items-center space-x-2 md:space-x-4">
+            <h1 class="text-sm md:text-2xl font-bold text-gray-800">ЭнергоСтратег</h1>
+            <div class="text-sm md:text-lg">
+                <span class="font-semibold hidden md:inline">Год:</span>
+                <span id="currentYear" class="text-blue-600 font-bold">2025</span>
+            </div>
+        </div>
+        
+        <div class="flex items-center space-x-2 md:space-x-4">
+            <div class="text-xs md:text-sm desktop-only">
+                <span class="font-semibold">Цель:</span>
+                <span class="text-green-600">-30% энергии</span>
+            </div>
+            <div class="bg-gray-200 rounded-full h-3 md:h-4 w-24 md:w-48 overflow-hidden">
+                <div id="progressBar" class="bg-gradient-to-r from-green-400 to-green-600 h-full transition-all duration-500" style="width: 0%"></div>
+            </div>
+            <button class="mobile-only p-2 bg-blue-500 text-white rounded" onclick="toggleMobileSidebar()">
+                ☰
+            </button>
+        </div>
+    </div>
+    
+    <!-- Левая панель - Ресурсы (десктоп) -->
+    <div class="fixed left-0 top-24 z-[1000] game-panel p-4 rounded-r-lg space-y-4 w-64 desktop-only">
+        <h2 class="text-lg font-bold text-gray-800 mb-2">Ресурсы</h2>
+        
+        <!-- Валюта -->
+        <div class="resource-bar">
+            <div class="flex justify-between items-center mb-1">
+                <span class="text-sm font-medium">💰 Валюта</span>
+                <span id="money" class="font-bold text-yellow-600">10000</span>
+            </div>
+            <div class="bg-gray-200 rounded-full h-2">
+                <div id="moneyBar" class="bg-yellow-400 h-full rounded-full transition-all" style="width: 100%"></div>
+            </div>
+        </div>
+        
+        <!-- Энергия -->
+        <div class="resource-bar">
+            <div class="flex justify-between items-center mb-1">
+                <span class="text-sm font-medium">⚡ Энергия</span>
+                <span id="energy" class="font-bold text-blue-600">1000 МВт</span>
+            </div>
+            <div class="bg-gray-200 rounded-full h-2">
+                <div id="energyBar" class="bg-blue-400 h-full rounded-full transition-all" style="width: 50%"></div>
+            </div>
+            <div class="text-xs text-gray-600 mt-1">
+                Производство: <span id="energyProduction" class="font-semibold">500</span> | 
+                Потребление: <span id="energyConsumption" class="font-semibold text-red-600">500</span>
+            </div>
+        </div>
+        
+        <!-- Экология -->
+        <div class="resource-bar">
+            <div class="flex justify-between items-center mb-1">
+                <span class="text-sm font-medium">🌿 Экология</span>
+                <span id="ecology" class="font-bold text-green-600">75%</span>
+            </div>
+            <div class="bg-gray-200 rounded-full h-2">
+                <div id="ecologyBar" class="bg-green-400 h-full rounded-full transition-all" style="width: 75%"></div>
+            </div>
+        </div>
+        
+        <!-- Мини-график -->
+        <div class="mt-4">
+            <canvas id="miniChart" width="200" height="100"></canvas>
+        </div>
+    </div>
+    
+    <!-- Правая панель - Управление временем (десктоп) -->
+    <div class="fixed right-0 top-24 z-[1000] game-panel p-4 rounded-l-lg w-48 desktop-only">
+        <h2 class="text-lg font-bold text-gray-800 mb-3">Скорость игры</h2>
+        <div class="space-y-2">
+            <button id="speed-pause" class="speed-btn w-full py-2 px-3 bg-gray-100 rounded hover:bg-gray-200 text-sm font-medium">
+                ⏸️ Пауза
+            </button>
+            <button id="speed-slow" class="speed-btn w-full py-2 px-3 bg-gray-100 rounded hover:bg-gray-200 text-sm font-medium">
+                🐢 Медленно
+            </button>
+            <button id="speed-normal" class="speed-btn active w-full py-2 px-3 bg-gray-100 rounded hover:bg-gray-200 text-sm font-medium">
+                ▶️ Обычно
+            </button>
+            <button id="speed-fast" class="speed-btn w-full py-2 px-3 bg-gray-100 rounded hover:bg-gray-200 text-sm font-medium">
+                ⏩ Быстро
+            </button>
+            <button id="speed-veryfast" class="speed-btn w-full py-2 px-3 bg-gray-100 rounded hover:bg-gray-200 text-sm font-medium">
+                ⚡ Очень быстро
+            </button>
+        </div>
+        
+        <div class="mt-4 p-2 bg-blue-50 rounded">
+            <p class="text-xs text-gray-600">Дней до 2030:</p>
+            <p id="daysLeft" class="text-lg font-bold text-blue-600">1825</p>
+        </div>
+    </div>
+    
+    <!-- Модальное окно строительства -->
+    <div id="buildModal" class="fixed inset-0 z-[2000] hidden">
+        <div class="modal-backdrop absolute inset-0"></div>
+        <div class="relative flex items-center justify-center min-h-screen p-4">
+            <div class="bg-white rounded-lg shadow-xl max-w-2xl w-full p-6">
+                <h3 class="text-xl font-bold mb-4">Строительство объекта</h3>
+                <div id="buildingOptions" class="grid grid-cols-2 gap-4">
+                    <!-- Опции строительства будут добавлены через JS -->
+                </div>
+                <button onclick="closeBuildModal()" class="mt-4 px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600">
+                    Закрыть
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Финальный экран -->
+    <div id="gameOverModal" class="fixed inset-0 z-[3000] hidden">
+        <div class="modal-backdrop absolute inset-0"></div>
+        <div class="relative flex items-center justify-center min-h-screen p-4">
+            <div class="bg-white rounded-lg shadow-xl max-w-lg w-full p-8 text-center">
+                <h2 class="text-3xl font-bold mb-4">Игра завершена!</h2>
+                <div id="gameResults" class="space-y-3 mb-6">
+                    <!-- Результаты будут добавлены через JS -->
+                </div>
+                <button onclick="restartGame()" class="px-6 py-3 bg-green-500 text-white rounded-lg hover:bg-green-600 font-semibold">
+                    🔄 Играть снова
+                </button>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Мобильная боковая панель -->
+    <div id="mobileSidebar" class="mobile-sidebar mobile-only">
+        <div class="p-4">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold">Меню</h2>
+                <button onclick="toggleMobileSidebar()" class="text-2xl">×</button>
+            </div>
+            
+            <!-- Ресурсы -->
+            <div class="space-y-4">
+                <h3 class="font-bold text-gray-700">Ресурсы</h3>
+                
+                <div class="space-y-3">
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <span>💰 Валюта</span>
+                            <span id="moneyMobile" class="font-bold">10000</span>
+                        </div>
+                        <div class="bg-gray-200 rounded-full h-2">
+                            <div id="moneyBarMobile" class="bg-yellow-400 h-full rounded-full" style="width: 100%"></div>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <span>⚡ Энергия</span>
+                            <span id="energyMobile" class="font-bold">1000 МВт</span>
+                        </div>
+                        <div class="bg-gray-200 rounded-full h-2">
+                            <div id="energyBarMobile" class="bg-blue-400 h-full rounded-full" style="width: 50%"></div>
+                        </div>
+                    </div>
+                    
+                    <div>
+                        <div class="flex justify-between mb-1">
+                            <span>🌿 Экология</span>
+                            <span id="ecologyMobile" class="font-bold">75%</span>
+                        </div>
+                        <div class="bg-gray-200 rounded-full h-2">
+                            <div id="ecologyBarMobile" class="bg-green-400 h-full rounded-full" style="width: 75%"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Скорость игры -->
+                <h3 class="font-bold text-gray-700 mt-6">Скорость</h3>
+                <div class="grid grid-cols-2 gap-2">
+                    <button onclick="setSpeed('pause')" class="p-2 bg-gray-100 rounded text-sm">⏸️ Пауза</button>
+                    <button onclick="setSpeed('slow')" class="p-2 bg-gray-100 rounded text-sm">🐢 Медленно</button>
+                    <button onclick="setSpeed('normal')" class="p-2 bg-gray-100 rounded text-sm">▶️ Обычно</button>
+                    <button onclick="setSpeed('fast')" class="p-2 bg-gray-100 rounded text-sm">⏩ Быстро</button>
+                </div>
+                
+                <!-- Доходы/расходы -->
+                <h3 class="font-bold text-gray-700 mt-6">Финансы</h3>
+                <div class="text-sm space-y-1">
+                    <p>💵 Доход: <span id="incomeMobile" class="font-bold text-green-600">0</span>/мес</p>
+                    <p>💸 Расходы: <span id="expensesMobile" class="font-bold text-red-600">0</span>/мес</p>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Мобильный оверлей -->
+    <div id="mobileOverlay" class="mobile-overlay mobile-only" onclick="toggleMobileSidebar()"></div>
+    
+    <!-- Мобильная нижняя панель -->
+    <div class="mobile-bottom-panel mobile-only">
+        <div class="flex justify-around">
+            <button onclick="openBuildMenuMobile()" class="flex flex-col items-center p-2">
+                <span class="text-2xl">🏗️</span>
+                <span class="text-xs">Строить</span>
+            </button>
+            <button onclick="showStatsMobile()" class="flex flex-col items-center p-2">
+                <span class="text-2xl">📊</span>
+                <span class="text-xs">Статистика</span>
+            </button>
+            <button onclick="showInfoMobile()" class="flex flex-col items-center p-2">
+                <span class="text-2xl">ℹ️</span>
+                <span class="text-xs">Инфо</span>
+            </button>
+        </div>
+    </div>
+    
+    <!-- Подсказки -->
+    <div id="tooltip" class="fixed bottom-20 md:bottom-4 left-1/2 transform -translate-x-1/2 z-[1500] hidden">
+        <div class="bg-yellow-100 border-l-4 border-yellow-500 p-3 rounded shadow-lg">
+            <p id="tooltipText" class="text-sm font-medium text-yellow-800"></p>
+        </div>
+    </div>
+    
+    <!-- Leaflet JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    
+    <!-- Game Script -->
+    <script src="game.js"></script>
+</body>
+</html>
